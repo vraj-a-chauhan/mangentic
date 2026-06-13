@@ -25,31 +25,41 @@ def main():
         config=types.GenerateContentConfig(
         tools=[available_functions], system_instruction=system_prompt
         )
-        response = client.models.generate_content(
-            model="gemini-2.5-flash", 
-            contents=messages,
-            config=config
-        )
-        if response.usage_metadata is None:
-            raise RuntimeError("usage metadata not found")
-        
-        if args.verbose == True:
-                print(f"User prompt: {args.user_prompt}\nPrompt tokens: {response.usage_metadata.prompt_token_count}\nResponse tokens:{response.usage_metadata.candidates_token_count}")
+        for _ in range(20):
+            response = client.models.generate_content(
+                model="gemini-2.5-flash", 
+                contents=messages,
+                config=config
+            )
+            if response.candidates is not None:
+                for candidate in response.candidates:
+                    if candidate and candidate.content:
+                        messages.append(candidate.content)
+                        
+            if response.usage_metadata is None:
+                raise RuntimeError("usage metadata not found")
+            
+            if args.verbose == True:
+                    print(f"User prompt: {args.user_prompt}\nPrompt tokens: {response.usage_metadata.prompt_token_count}\nResponse tokens:{response.usage_metadata.candidates_token_count}")
 
-        function_resutls = []
-        if response.function_calls is not None and len(response.function_calls) > 0 :
-            for fn in response.function_calls:
-                print(f"Calling function: {fn.name}({fn.args})")
-                function_call_resullt = call_function(fn)
-                if function_call_resullt.parts and len(function_call_resullt.parts) < 0 :
-                     raise Exception("Found empty parts list in the function result ")
-                if function_call_resullt.parts and not function_call_resullt.parts[0].function_response:
-                     raise Exception("FunctionResponse not found")
-                function_resutls.append(function_call_resullt.parts[0]) if function_call_resullt.parts else ""
-                if args.verbose:
-                     print(f"-> {function_call_resullt.parts[0].function_response.response}")
-        else:
-            print("Response: ")
-            print(response.text)
+            function_results = []
+            if response.function_calls is not None and len(response.function_calls) > 0:
+                for fn in response.function_calls:
+                    function_call_result = call_function(fn)
+                    if not function_call_result.parts or len(function_call_result.parts) == 0:
+                        raise Exception("Found empty parts list in the function result")
+                    function_response_part = function_call_result.parts[0]
+                    if not function_response_part.function_response:
+                        raise Exception("FunctionResponse not found")
+                    function_results.append(function_response_part)
+                    if args.verbose:
+                        print(f"-> {function_response_part.function_response.response}")
+            else:
+                print("Final Response: ")
+                print(response.text)
+                return
+            messages.append(types.Content(role="user", parts=function_results))
+        print("Total limit reached, No solution found")
+        exit(1)
 if __name__ == "__main__":
     main()
